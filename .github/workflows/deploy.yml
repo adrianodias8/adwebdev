@@ -31,17 +31,14 @@ env:
   SITE_URL: https://adwebdev.xyz
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache the Statico build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/statico
           key: statico-main-${{ runner.os }}
@@ -59,7 +56,11 @@ jobs:
         env:
           UMAMI_SHARE_ID: ${{ secrets.UMAMI_SHARE_ID }}
           STATS_SINCE: "2026-10-28T10:00:00Z"
-        run: python3 .github/scripts/umami-stats.py > public/stats.json || rm -f public/stats.json
+        run: |
+          python3 .github/scripts/umami-stats.py > public/stats.json || {
+            rm -f public/stats.json
+            echo "::warning::No stats this time, so the Stats page says there are no numbers yet."
+          }
 
       # Fails on broken links, missing anchors, images without alt text and
       # front matter that does not match its schema.
@@ -69,10 +70,21 @@ jobs:
       - name: Build
         run: statico build "$SITE_URL"
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
+  # A job of its own, as in GitHub's Pages workflows. Deploying in the same
+  # job, straight after the upload, sometimes found no artifact: it wasn't
+  # listed yet. If a deploy fails anyway, "Re-run failed jobs" retries just
+  # this, without rebuilding.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
